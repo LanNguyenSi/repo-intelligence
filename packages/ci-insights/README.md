@@ -13,6 +13,35 @@ ci-insights ingests GitHub Actions workflow run history via the GitHub API, stor
 - On-demand sync of all tracked repos (`POST /api/v1/sync`), three repos at a time. Nothing syncs on a timer, so call the endpoint from cron or a scheduled CI job to keep data current.
 - Docker Compose stack (PostgreSQL + app) that runs `prisma db push` on startup with the lockfile-pinned Prisma CLI bundled in the image; if the push fails (for example the database is unreachable) the error is printed and the container exits non-zero instead of serving without a schema; a push that would lose data is refused too (the container exits non-zero and restarts under compose), so reconcile the schema or migrate manually
 
+## Architecture
+
+ci-insights has two sides that meet only in the database. The write side pulls from GitHub; the read side never calls GitHub and only queries what is stored.
+
+```mermaid
+flowchart TD
+  GH[("GitHub<br/>Actions API")]
+  subgraph write ["Write side (Bearer SYNC_API_KEY)"]
+    S1["POST /api/v1/repos/:owner/:repo/sync<br/>POST /api/v1/sync"]
+    ING["lib/ingestion/ingest.ts<br/>lib/sync/scheduler.ts<br/>lib/github/"]
+  end
+  DB[("PostgreSQL<br/>Repo, Workflow,<br/>WorkflowRun, JobRun")]
+  subgraph read ["Read side (no authentication)"]
+    AN["lib/analytics/"]
+    A1["GET /api/v1/analytics/*<br/>GET /api/v1/repos"]
+  end
+  S1 --> ING
+  GH -->|"workflows, runs, jobs"| ING
+  ING -->|"Prisma upsert"| DB
+  DB -->|"Prisma queries"| AN
+  AN --> A1
+```
+
+- Route handlers live in `app/api/v1/`; the logic behind them is in `lib/`, split into `github/` (Octokit calls), `ingestion/` and `sync/` (the write side) and `analytics/` (the read side).
+- The database holds four tables for CI data: `Repo`, `Workflow`, `WorkflowRun` and `JobRun` (`prisma/schema.prisma`). Ingestion fills them; the analytics modules only read them.
+- Nothing syncs on its own: data changes only when a sync endpoint is called.
+
+In plain terms: a sync request makes ingestion fetch workflows, runs and jobs from the GitHub Actions API and write them to PostgreSQL; each analytics endpoint then computes its numbers from those stored rows.
+
 ## Prerequisites
 
 - Node.js 22+
