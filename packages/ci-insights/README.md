@@ -27,7 +27,7 @@ flowchart TD
   DB[("PostgreSQL<br/>Repo, Workflow,<br/>WorkflowRun, JobRun")]
   subgraph read ["Read side (no authentication)"]
     AN["lib/analytics/"]
-    A1["GET /api/v1/analytics/*<br/>GET /api/v1/repos"]
+    A1["GET /api/v1/analytics/*<br/>GET /api/v1/repos<br/>GET /api/v1/sync (status)"]
   end
   S1 --> ING
   GH -->|"workflows, runs, jobs"| ING
